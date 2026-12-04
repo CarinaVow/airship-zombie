@@ -13,6 +13,7 @@ function bootstrap(): void {
   const btnStart = document.getElementById('btn-start');
   const btnRestart = document.getElementById('btn-restart');
   const btnMute = document.getElementById('btn-mute');
+  const btnHowitzerTouch = document.getElementById('btn-howitzer-touch');
 
   btnStart?.addEventListener('click', () => {
     controller.startGame();
@@ -25,6 +26,24 @@ function bootstrap(): void {
   btnMute?.addEventListener('click', () => {
     const muted = controller.toggleMute();
     btnMute.textContent = muted ? '🔇 音效: 关' : '🔊 音效: 开';
+  });
+
+  let lastTouchFireAt = 0;
+  btnHowitzerTouch?.addEventListener(
+    'touchstart',
+    (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      lastTouchFireAt = performance.now();
+      controller.triggerHowitzer();
+    },
+    { passive: false },
+  );
+
+  btnHowitzerTouch?.addEventListener('click', (e) => {
+    e.stopPropagation();
+    if (performance.now() - lastTouchFireAt < 350) return;
+    controller.triggerHowitzer();
   });
 }
 

@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { GAME_CONFIG, ZombieType } from '../types';
+import { getSharedAssets } from '../assets/SharedAssets';
 import type { Airship3D } from '../entities/Airship3D';
 import type { ZombieManager } from '../entities/ZombieManager';
 
@@ -19,10 +20,20 @@ interface ConvoyTracer {
   mesh: THREE.Mesh;
   age: number;
   life: number;
+  active: boolean;
+}
+
+interface WeldSpark {
+  mesh: THREE.Mesh;
+  vx: number;
+  vy: number;
+  vz: number;
+  age: number;
+  active: boolean;
 }
 
 /**
- * Owns the Three.js Scene, AC-130 angled follow camera, shadow-mapped lighting,
+ * Owns the Three.js Scene, adaptive AC-130 angled follow camera, shadow-mapped lighting,
  * FogExp2, 200x200 procedural ruined city terrain, low-poly ruins, and the central 3-vehicle convoy.
  */
 export class GameWorld {
@@ -39,7 +50,7 @@ export class GameWorld {
   private readonly convoyPointLights: THREE.PointLight[] = [];
   private readonly perimeterRing: THREE.Mesh;
   private readonly convoyTracers: ConvoyTracer[] = [];
-  private readonly weldSparks: { mesh: THREE.Mesh; vx: number; vy: number; vz: number; age: number }[] = [];
+  private readonly weldSparks: WeldSpark[] = [];
 
   private readonly hullNormalMat = new THREE.MeshStandardMaterial({
     color: 0x294045,
@@ -67,7 +78,7 @@ export class GameWorld {
     this.scene.background = new THREE.Color(0x071018);
     this.scene.fog = new THREE.FogExp2(0x08131d, 0.0065);
 
-    this.camera = new THREE.PerspectiveCamera(46, w / h, 1, 420);
+    this.camera = new THREE.PerspectiveCamera(46, w / Math.max(1, h), 1, 420);
     this.camera.position.set(0, 66, 44);
     this.camera.lookAt(0, 5, -2);
 
@@ -76,7 +87,9 @@ export class GameWorld {
       antialias: true,
       powerPreference: 'high-performance',
     });
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    this.renderer.setPixelRatio(
+      Math.min(window.devicePixelRatio || 1, GAME_CONFIG.RENDER.MAX_PIXEL_RATIO),
+    );
     this.renderer.setSize(w, h, false);
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -102,6 +115,29 @@ export class GameWorld {
 
     this.scene.add(this.convoyGroup);
     this.buildConvoy();
+    this.initEffectPools();
+  }
+
+  private initEffectPools(): void {
+    const assets = getSharedAssets();
+
+    for (let i = 0; i < 8; i++) {
+      const mesh = new THREE.Mesh(assets.convoyTracerGeo, assets.convoyTracerMat);
+      mesh.castShadow = false;
+      mesh.receiveShadow = false;
+      mesh.visible = false;
+      this.scene.add(mesh);
+      this.convoyTracers.push({ mesh, age: 0, life: 0.065, active: false });
+    }
+
+    for (let i = 0; i < GAME_CONFIG.EFFECTS.MAX_WELD_SPARKS; i++) {
+      const mesh = new THREE.Mesh(assets.weldSparkGeo, assets.weldSparkMat);
+      mesh.castShadow = false;
+      mesh.receiveShadow = false;
+      mesh.visible = false;
+      this.scene.add(mesh);
+      this.weldSparks.push({ mesh, vx: 0, vy: 0, vz: 0, age: 0, active: false });
+    }
   }
 
   public get repairProgress(): number {
@@ -115,7 +151,9 @@ export class GameWorld {
   public resize(w: number, h: number): void {
     this.camera.aspect = w / Math.max(1, h);
     this.camera.updateProjectionMatrix();
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    this.renderer.setPixelRatio(
+      Math.min(window.devicePixelRatio || 1, GAME_CONFIG.RENDER.MAX_PIXEL_RATIO),
+    );
     this.renderer.setSize(w, h, false);
   }
 
@@ -132,13 +170,13 @@ export class GameWorld {
       v.hullMesh.material = v.isRepairTruck ? this.hullRepairMat : this.hullNormalMat;
     }
     for (const t of this.convoyTracers) {
-      this.scene.remove(t.mesh);
+      t.active = false;
+      t.mesh.visible = false;
     }
-    this.convoyTracers.length = 0;
     for (const s of this.weldSparks) {
-      this.scene.remove(s.mesh);
+      s.active = false;
+      s.mesh.visible = false;
     }
-    this.weldSparks.length = 0;
   }
 
   public addCameraShake(amount: number): void {
@@ -191,7 +229,6 @@ export class GameWorld {
   ): void {
     this.totalTime += dt;
 
-    // Pulse convoy warning point lights
     for (let i = 0; i < this.convoyPointLights.length; i++) {
       const pulse = 0.75 + 0.55 * Math.sin(this.totalTime * 5.2 + i * Math.PI);
       this.convoyPointLights[i].intensity = 10 * pulse;
@@ -250,6 +287,11 @@ export class GameWorld {
     this.camTargetX += (desiredX - this.camTargetX) * damp;
     this.camTargetZ += (desiredZ - this.camTargetZ) * damp;
 
+    // Pull camera back gently on narrow portrait mobile screens so horizontal battlefield remains visible
+    const portraitFactor = this.camera.aspect < 1 ? Math.min(1.5, 1 / Math.max(0.55, this.camera.aspect)) : 1;
+    const camY = 66 * (0.85 + 0.15 * portraitFactor);
+    const camZOffset = 44 * (0.85 + 0.15 * portraitFactor);
+
     let shakeX = 0;
     let shakeY = 0;
     let shakeZ = 0;
@@ -262,8 +304,8 @@ export class GameWorld {
 
     this.camera.position.set(
       this.camTargetX + shakeX,
-      66 + shakeY,
-      this.camTargetZ + 44 + shakeZ,
+      camY + shakeY,
+      this.camTargetZ + camZOffset + shakeZ,
     );
     this.camera.lookAt(this.camTargetX, 5, this.camTargetZ - 2);
   }
@@ -273,9 +315,6 @@ export class GameWorld {
     zombieManager: ZombieManager,
     onConvoyKill: (type: ZombieType, x: number, z: number) => void,
   ): void {
-    const tracerGeo = new THREE.BoxGeometry(0.14, 0.14, 1);
-    const tracerMat = new THREE.MeshBasicMaterial({ color: 0x7ef2ff });
-
     for (const v of this.vehicles) {
       v.mgCooldown = Math.max(0, v.mgCooldown - dt);
       const target = zombieManager.findClosestTo(v.x, v.z, GAME_CONFIG.CONVOY.MG_RANGE);
@@ -289,13 +328,15 @@ export class GameWorld {
         v.mgCooldown = GAME_CONFIG.CONVOY.MG_COOLDOWN + Math.random() * 0.14;
         const dist = Math.hypot(dx, dz) || 1;
 
-        // Visual MG tracer beam from vehicle turret to zombie
-        const beam = new THREE.Mesh(tracerGeo, tracerMat);
-        beam.scale.z = dist;
-        beam.position.set((v.x + target.x) * 0.5, 2.4, (v.z + target.z) * 0.5);
-        beam.lookAt(target.x, 1.3, target.z);
-        this.scene.add(beam);
-        this.convoyTracers.push({ mesh: beam, age: 0, life: 0.065 });
+        const slot = this.convoyTracers.find((t) => !t.active);
+        if (slot) {
+          slot.active = true;
+          slot.age = 0;
+          slot.mesh.visible = true;
+          slot.mesh.scale.set(1, 1, dist);
+          slot.mesh.position.set((v.x + target.x) * 0.5, 2.4, (v.z + target.z) * 0.5);
+          slot.mesh.lookAt(target.x, 1.3, target.z);
+        }
 
         zombieManager.damageZombie(
           target,
@@ -310,12 +351,12 @@ export class GameWorld {
   }
 
   private updateConvoyTracers(dt: number): void {
-    for (let i = this.convoyTracers.length - 1; i >= 0; i--) {
-      const t = this.convoyTracers[i];
+    for (const t of this.convoyTracers) {
+      if (!t.active) continue;
       t.age += dt;
       if (t.age >= t.life) {
-        this.scene.remove(t.mesh);
-        this.convoyTracers.splice(i, 1);
+        t.active = false;
+        t.mesh.visible = false;
       }
     }
   }
@@ -325,34 +366,33 @@ export class GameWorld {
     this.weldTimer -= dt;
     if (truck && this.weldTimer <= 0) {
       this.weldTimer = 0.16 + Math.random() * 0.2;
-      const sparkMat = new THREE.MeshBasicMaterial({ color: 0x8ef5ff });
-      const sparkGeo = new THREE.BoxGeometry(0.18, 0.18, 0.18);
-      for (let i = 0; i < 2; i++) {
-        const mesh = new THREE.Mesh(sparkGeo, sparkMat);
-        mesh.position.set(truck.x, 2.5, truck.z);
-        this.scene.add(mesh);
+      let spawned = 0;
+      for (const s of this.weldSparks) {
+        if (s.active) continue;
+        s.active = true;
+        s.age = 0;
         const angle = Math.random() * Math.PI * 2;
         const spd = 2.5 + Math.random() * 4;
-        this.weldSparks.push({
-          mesh,
-          vx: Math.cos(angle) * spd,
-          vy: 3.5 + Math.random() * 3.5,
-          vz: Math.sin(angle) * spd,
-          age: 0,
-        });
+        s.vx = Math.cos(angle) * spd;
+        s.vy = 3.5 + Math.random() * 3.5;
+        s.vz = Math.sin(angle) * spd;
+        s.mesh.position.set(truck.x, 2.5, truck.z);
+        s.mesh.visible = true;
+        spawned++;
+        if (spawned >= 2) break;
       }
     }
 
-    for (let i = this.weldSparks.length - 1; i >= 0; i--) {
-      const s = this.weldSparks[i];
+    for (const s of this.weldSparks) {
+      if (!s.active) continue;
       s.age += dt;
       s.mesh.position.x += s.vx * dt;
       s.mesh.position.y += s.vy * dt;
       s.mesh.position.z += s.vz * dt;
       s.vy -= 18 * dt;
       if (s.age > 0.35 || s.mesh.position.y < 0.05) {
-        this.scene.remove(s.mesh);
-        this.weldSparks.splice(i, 1);
+        s.active = false;
+        s.mesh.visible = false;
       }
     }
   }
@@ -367,7 +407,8 @@ export class GameWorld {
     const dirLight = new THREE.DirectionalLight(0xc2f0e4, 1.9);
     dirLight.position.set(42, 74, 34);
     dirLight.castShadow = true;
-    dirLight.shadow.mapSize.set(2048, 2048);
+    const smSize = GAME_CONFIG.RENDER.SHADOW_MAP_SIZE;
+    dirLight.shadow.mapSize.set(smSize, smSize);
     dirLight.shadow.camera.near = 10;
     dirLight.shadow.camera.far = 190;
     const d = 95;
@@ -390,12 +431,10 @@ export class GameWorld {
       ctx.fillStyle = '#0c161f';
       ctx.fillRect(0, 0, 1024, 1024);
 
-      // Crossroads asphalt
       ctx.fillStyle = '#14222e';
       ctx.fillRect(0, 448, 1024, 128);
       ctx.fillRect(448, 0, 128, 1024);
 
-      // Central convoy plaza
       ctx.beginPath();
       ctx.arc(512, 512, 118, 0, Math.PI * 2);
       ctx.fill();
@@ -403,7 +442,6 @@ export class GameWorld {
       ctx.lineWidth = 4;
       ctx.stroke();
 
-      // Road lane markings
       ctx.strokeStyle = 'rgba(160, 195, 210, 0.2)';
       ctx.lineWidth = 3;
       ctx.setLineDash([28, 22]);
@@ -419,7 +457,6 @@ export class GameWorld {
       ctx.stroke();
       ctx.setLineDash([]);
 
-      // Tactical NVG grid lines (20x20 grid across 200x200 world = 10-unit cells)
       ctx.strokeStyle = 'rgba(56, 242, 184, 0.14)';
       ctx.lineWidth = 1.5;
       const step = 1024 / 20;
@@ -437,7 +474,7 @@ export class GameWorld {
     }
 
     const texture = new THREE.CanvasTexture(texCanvas);
-    texture.anisotropy = 4;
+    texture.anisotropy = 2;
     const ground = new THREE.Mesh(
       new THREE.PlaneGeometry(GAME_CONFIG.WORLD_SIZE, GAME_CONFIG.WORLD_SIZE),
       new THREE.MeshStandardMaterial({
@@ -490,7 +527,6 @@ export class GameWorld {
         block.position.set(bx, 0, bz);
         block.rotation.y = (rand() - 0.5) * 0.35;
 
-        // Broken L-shaped outer walls
         const wallA = new THREE.Mesh(new THREE.BoxGeometry(w, h1, 1.1), wallMat);
         wallA.position.set(0, h1 * 0.5, -d * 0.45);
         wallA.castShadow = true;
@@ -503,7 +539,6 @@ export class GameWorld {
         wallB.receiveShadow = true;
         block.add(wallB);
 
-        // Collapsed rubble slab
         const slab = new THREE.Mesh(new THREE.BoxGeometry(w * 0.62, 0.7, d * 0.6), slabMat);
         slab.position.set(w * 0.1, 0.35, d * 0.1);
         slab.rotation.z = (rand() - 0.5) * 0.18;
@@ -548,7 +583,6 @@ export class GameWorld {
       hullMesh.receiveShadow = true;
       vGroup.add(hullMesh);
 
-      // Armored treads/wheels
       for (const wx of [-1.85, 1.85]) {
         const tread = new THREE.Mesh(new THREE.BoxGeometry(0.65, 1.0, 5.6), darkMat);
         tread.position.set(wx, 0.55, 0);
@@ -556,7 +590,6 @@ export class GameWorld {
         vGroup.add(tread);
       }
 
-      // Beacon light on roof
       const beaconColor = s.isRepairTruck ? 0x5ee7ff : 0xffb02e;
       const beacon = new THREE.Mesh(
         new THREE.SphereGeometry(0.28, 8, 8),
@@ -565,7 +598,6 @@ export class GameWorld {
       beacon.position.set(0, 2.45, -1.5);
       vGroup.add(beacon);
 
-      // Headlights
       const headMat = new THREE.MeshBasicMaterial({ color: 0xd8fff5 });
       for (const hx of [-1.05, 1.05]) {
         const hl = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.25, 0.15), headMat);
@@ -573,7 +605,6 @@ export class GameWorld {
         vGroup.add(hl);
       }
 
-      // World-aligned MG turret
       const turretGroup = new THREE.Group();
       turretGroup.position.set(s.x, 2.45, s.z);
       const cupola = new THREE.Mesh(new THREE.CylinderGeometry(0.75, 0.9, 0.55, 10), turretMat);
@@ -598,7 +629,6 @@ export class GameWorld {
       });
     }
 
-    // Two subtle pulsing tactical warning PointLights around the convoy
     const amberLight = new THREE.PointLight(0xffa438, 10, 26, 1.6);
     amberLight.position.set(4, 5.5, -2);
     this.scene.add(amberLight);

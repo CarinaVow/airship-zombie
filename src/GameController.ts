@@ -66,6 +66,12 @@ export class GameController {
     this.hud.syncState(this.state);
   }
 
+  public triggerHowitzer(): void {
+    if (this.state === 'playing') {
+      this.input.triggerHowitzer();
+    }
+  }
+
   public toggleMute(): boolean {
     return this.sfx.toggleMute();
   }
@@ -125,6 +131,8 @@ export class GameController {
         this.input.mouseX,
         this.input.mouseY,
         this.weapons.isAimNearConvoy,
+        this.input.isTouchAiming,
+        this.input.getJoystickState(),
       );
 
       if (!this.world.isConvoyAlive) {

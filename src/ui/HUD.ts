@@ -1,5 +1,6 @@
 import { GAME_CONFIG, GameState, GameStats } from '../types';
 import type { Airship3D } from '../entities/Airship3D';
+import type { JoystickState } from '../input';
 
 function getEl<T extends HTMLElement = HTMLElement>(id: string): T {
   const el = document.getElementById(id);
@@ -11,7 +12,7 @@ function getEl<T extends HTMLElement = HTMLElement>(id: string): T {
 
 /**
  * Manages the HTML/CSS tactical HUD overlay, cursor-attached weapon status reticle,
- * start screen, friendly-fire alerts, and victory/defeat summary modal.
+ * mobile virtual joystick, bottom-right 105mm button cooldown ring, and start/result modals.
  */
 export class HUD {
   private readonly hud = getEl('hud');
@@ -30,6 +31,12 @@ export class HUD {
   private readonly reticleHeatText = getEl('reticle-heat-text');
   private readonly reticleCdText = getEl('reticle-cd-text');
   private readonly reticleDangerText = getEl('reticle-danger-text');
+
+  private readonly touchJoystick = getEl('touch-joystick');
+  private readonly touchJoystickKnob = getEl('touch-joystick-knob');
+  private readonly touchHowitzerBtn = getEl<HTMLButtonElement>('btn-howitzer-touch');
+  private readonly touchHowitzerRing = document.getElementById('touch-howitzer-ring') as SVGCircleElement | null;
+  private readonly touchHowitzerLabel = getEl('touch-howitzer-label');
 
   private readonly menuOverlay = getEl('menu-overlay');
   private readonly resultOverlay = getEl('result-overlay');
@@ -52,6 +59,7 @@ export class HUD {
     this.hud.classList.toggle('hidden', !isPlaying);
     this.hud.setAttribute('aria-hidden', String(!isPlaying));
     this.reticleHud.classList.toggle('hidden', !isPlaying);
+    this.touchJoystick.classList.add('hidden');
     this.ffAlert.classList.add('hidden');
 
     this.menuOverlay.classList.toggle('hidden', state !== 'menu');
@@ -77,6 +85,8 @@ export class HUD {
     mouseX: number,
     mouseY: number,
     inDangerZone: boolean,
+    isTouchAiming: boolean,
+    joystick: JoystickState,
   ): void {
     if (this.ffAlertTimer > 0) {
       this.ffAlertTimer = Math.max(0, this.ffAlertTimer - dt);
@@ -101,8 +111,9 @@ export class HUD {
     this.kills.textContent = String(stats.kills);
     this.sprinterKills.textContent = String(stats.sprinterKills);
 
-    // Cursor-attached reticle HUD
-    this.reticleHud.style.transform = `translate3d(${mouseX}px, ${mouseY}px, 0)`;
+    // Offset reticle slightly above thumb during active touch aiming
+    const reticleOffsetY = isTouchAiming ? -28 : 0;
+    this.reticleHud.style.transform = `translate3d(${mouseX}px, ${mouseY + reticleOffsetY}px, 0)`;
 
     const heatVal = Math.max(0, Math.min(100, airship.heat));
     if (this.reticleHeatArc) {
@@ -143,6 +154,32 @@ export class HUD {
     }
 
     this.reticleDangerText.classList.toggle('hidden', !inDangerZone);
+
+    // Sync mobile dynamic virtual joystick
+    if (joystick.active) {
+      this.touchJoystick.classList.remove('hidden');
+      this.touchJoystick.style.transform = `translate3d(${joystick.originX}px, ${joystick.originY}px, 0)`;
+      this.touchJoystickKnob.style.transform = `translate3d(${joystick.knobX - joystick.originX}px, ${joystick.knobY - joystick.originY}px, 0)`;
+    } else {
+      this.touchJoystick.classList.add('hidden');
+    }
+
+    // Sync mobile bottom-right 105mm howitzer button
+    this.touchHowitzerBtn.classList.toggle('ready', airship.howitzerReady);
+    this.touchHowitzerBtn.classList.toggle('cooling', !airship.howitzerReady);
+    this.touchHowitzerBtn.classList.toggle('danger', inDangerZone);
+    if (this.touchHowitzerRing) {
+      this.touchHowitzerRing.setAttribute('stroke-dasharray', `${cdPct.toFixed(1)} 100`);
+      this.touchHowitzerRing.setAttribute(
+        'stroke',
+        inDangerZone ? '#ff4d63' : airship.howitzerReady ? '#ffb02e' : '#5ee7ff',
+      );
+    }
+    this.touchHowitzerLabel.textContent = airship.howitzerReady
+      ? inDangerZone
+        ? '误伤区'
+        : '重炮'
+      : `${airship.howitzerCooldown.toFixed(1)}s`;
   }
 
   public showResult(

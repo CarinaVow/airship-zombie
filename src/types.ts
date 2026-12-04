@@ -2,6 +2,11 @@ export type GameState = 'menu' | 'playing' | 'victory' | 'defeat';
 
 export type ZombieType = 'normal' | 'sprinter';
 
+export interface Vec2 {
+  x: number;
+  y: number;
+}
+
 export interface GameStats {
   kills: number;
   normalKills: number;
@@ -16,6 +21,19 @@ export const GAME_CONFIG = {
   WORLD_SIZE: 200,
   WORLD_HALF: 100,
   REPAIR_DURATION: 90,
+
+  RENDER: {
+    MAX_PIXEL_RATIO: 1.5,
+    SHADOW_MAP_SIZE: 1024,
+  },
+
+  EFFECTS: {
+    MAX_PARTICLES: 180,
+    MAX_TRACERS: 64,
+    MAX_CRATERS: 20,
+    MAX_SHOCKWAVES: 6,
+    MAX_WELD_SPARKS: 16,
+  },
 
   AIRSHIP: {
     ALTITUDE: 28,
@@ -56,6 +74,7 @@ export const GAME_CONFIG = {
   },
 
   ZOMBIE: {
+    MAX_COUNT: 80,
     NORMAL: {
       HP: 50,
       SPEED: 7.4,
