@@ -1,0 +1,269 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"
+    />
+    <title>AIRSHIP ZOMBIE 3D // 高空炮艇飞艇 v0.1</title>
+    <script type="module" crossorigin src="./assets/index-1AYJTl4A.js"></script>
+    <link rel="stylesheet" crossorigin href="./assets/index-4gXVTgOR.css">
+  </head>
+  <body>
+    <div id="app">
+      <canvas id="game-canvas"></canvas>
+
+      <!-- 顶部战斗 HUD -->
+      <div id="hud" class="hud hidden" aria-hidden="true">
+        <div class="hud-top">
+          <div class="hud-card hud-hp-card">
+            <div class="hud-label-row">
+              <span class="hud-tag">CONVOY INTEGRITY</span>
+              <span class="hud-title">车队耐久度</span>
+              <span id="hud-hp-text" class="hud-value">1000 / 1000</span>
+            </div>
+            <div class="progress-track">
+              <div id="hud-hp-bar" class="progress-fill hp-fill" style="width: 100%"></div>
+            </div>
+          </div>
+
+          <div class="hud-card hud-repair-card">
+            <div class="hud-label-row">
+              <span class="hud-tag">REPAIR PROGRESS</span>
+              <span class="hud-title">抢修进度</span>
+              <span id="hud-repair-text" class="hud-value">0%</span>
+              <span id="hud-time-text" class="hud-subvalue">90.0s</span>
+            </div>
+            <div class="progress-track">
+              <div id="hud-repair-bar" class="progress-fill repair-fill" style="width: 0%"></div>
+            </div>
+          </div>
+
+          <div class="hud-card hud-kills-card">
+            <div class="hud-label-row">
+              <span class="hud-tag">CONFIRMED KILLS</span>
+              <span class="hud-title">击杀统计</span>
+            </div>
+            <div class="kills-row">
+              <div class="kill-stat">
+                <span class="kill-label">总击杀</span>
+                <span id="hud-kills" class="kill-num">0</span>
+              </div>
+              <div class="kill-divider"></div>
+              <div class="kill-stat">
+                <span class="kill-label sprinter-label">狂奔者</span>
+                <span id="hud-sprinter-kills" class="kill-num sprinter-num">0</span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="hud-caution-banner">
+          <span class="caution-badge">⚠ 友军误伤警告</span>
+          <span class="caution-text">105mm 重型榴弹炮对中央车队存在高额误伤，请避免向车队区域炮击！</span>
+        </div>
+
+        <div id="ff-alert" class="ff-alert hidden">
+          ⚠ 警告：105mm 炮弹命中友方车队！立即避开中央装甲车队！
+        </div>
+
+        <div class="hud-bottom">
+          <div class="controls-pill">
+            <span><kbd>WASD</kbd> 惯性飞行</span>
+            <span class="sep">|</span>
+            <span><kbd>左键</kbd> 20mm 速射机炮</span>
+            <span class="sep">|</span>
+            <span><kbd>右键</kbd> 105mm 重型榴弹炮</span>
+          </div>
+          <div class="touch-hint-pill">
+            <span>左半屏摇杆飞行</span>
+            <span class="sep">|</span>
+            <span>右半屏拖动瞄准自动机炮</span>
+          </div>
+          <button id="btn-mute" class="icon-btn" type="button" title="切换音效">
+            🔊 音效: 开
+          </button>
+        </div>
+
+        <!-- 移动端左侧动态虚拟摇杆 -->
+        <div id="touch-joystick" class="touch-joystick hidden" aria-hidden="true">
+          <div id="touch-joystick-knob" class="touch-joystick-knob"></div>
+        </div>
+
+        <!-- 移动端右下角 105mm 重炮独立大按钮 -->
+        <button
+          id="btn-howitzer-touch"
+          class="touch-howitzer-btn ready"
+          type="button"
+          aria-label="发射 105mm 重炮"
+        >
+          <svg class="touch-howitzer-svg" viewBox="0 0 88 88">
+            <circle
+              cx="44"
+              cy="44"
+              r="39"
+              fill="none"
+              stroke="rgba(255,255,255,0.16)"
+              stroke-width="4.5"
+            />
+            <circle
+              id="touch-howitzer-ring"
+              cx="44"
+              cy="44"
+              r="39"
+              fill="none"
+              stroke="#ffb02e"
+              stroke-width="5"
+              stroke-linecap="round"
+              pathLength="100"
+              stroke-dasharray="100 100"
+              transform="rotate(-90 44 44)"
+            />
+          </svg>
+          <span class="touch-howitzer-caliber">105mm</span>
+          <span id="touch-howitzer-label" class="touch-howitzer-label">重炮</span>
+        </button>
+      </div>
+
+      <!-- 跟随准星的武器状态 HUD -->
+      <div id="reticle-hud" class="reticle-hud hidden" aria-hidden="true">
+        <svg class="reticle-svg" width="84" height="84" viewBox="-42 -42 84 84">
+          <path
+            d="M -16 21 A 26 26 0 0 1 -16 -21"
+            fill="none"
+            stroke="rgba(255,255,255,0.16)"
+            stroke-width="3.5"
+            stroke-linecap="round"
+          />
+          <path
+            id="reticle-heat-arc"
+            d="M -16 21 A 26 26 0 0 1 -16 -21"
+            fill="none"
+            stroke="#38f2b8"
+            stroke-width="4"
+            stroke-linecap="round"
+            pathLength="100"
+            stroke-dasharray="0 100"
+          />
+
+          <path
+            d="M 16 -21 A 26 26 0 0 1 16 21"
+            fill="none"
+            stroke="rgba(255,255,255,0.16)"
+            stroke-width="3.5"
+            stroke-linecap="round"
+          />
+          <path
+            id="reticle-cd-arc"
+            d="M 16 -21 A 26 26 0 0 1 16 21"
+            fill="none"
+            stroke="#ffb02e"
+            stroke-width="4"
+            stroke-linecap="round"
+            pathLength="100"
+            stroke-dasharray="100 100"
+          />
+
+          <line x1="-10" y1="0" x2="-3" y2="0" stroke="#38f2b8" stroke-width="1.6" />
+          <line x1="3" y1="0" x2="10" y2="0" stroke="#38f2b8" stroke-width="1.6" />
+          <line x1="0" y1="-10" x2="0" y2="-3" stroke="#38f2b8" stroke-width="1.6" />
+          <line x1="0" y1="3" x2="0" y2="10" stroke="#38f2b8" stroke-width="1.6" />
+          <circle cx="0" cy="0" r="1.8" fill="#38f2b8" />
+        </svg>
+        <span id="reticle-heat-text" class="reticle-label reticle-left"></span>
+        <span id="reticle-cd-text" class="reticle-label reticle-right">105mm 就绪</span>
+        <span id="reticle-danger-text" class="reticle-danger hidden">⚠ 误伤区</span>
+      </div>
+
+      <!-- 开始界面 -->
+      <div id="menu-overlay" class="overlay">
+        <div class="modal-card">
+          <div class="modal-header">
+            <div class="nvg-badge">3D GUNSHIP SUPPORT // THREE.JS MVP v0.1</div>
+            <h1>AIRSHIP ZOMBIE 3D</h1>
+            <p class="subtitle">
+              高空炮艇飞艇近距支援行动 — 掩护地面装甲车队坚持 90 秒紧急抢修（支持键鼠与手机触屏）
+            </p>
+          </div>
+
+          <div class="briefing-grid">
+            <div class="brief-box">
+              <h3>电脑端键鼠操作</h3>
+              <ul>
+                <li><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd>：高空惯性飞行（带俯仰/横滚倾斜）</li>
+                <li><strong>鼠标移动 / 左键 / 右键</strong>：地面 3D 射线瞄准、20mm 速射机炮（过热 2s）与 105mm 重炮（CD 3.5s）</li>
+              </ul>
+            </div>
+            <div class="brief-box">
+              <h3>手机触屏双指操作</h3>
+              <ul>
+                <li><strong>左半屏触摸</strong>：生成动态虚拟摇杆，全向控制飞艇飞行</li>
+                <li><strong>右半屏拖动 + 右下角按钮</strong>：拖动瞄准自动连射 20mm 机炮；点击「105mm 重炮」大按钮轰炸准星</li>
+              </ul>
+            </div>
+            <div class="brief-box enemy-box">
+              <h3>3D 尸潮情报</h3>
+              <ul>
+                <li><strong>普通感染者（灰绿色）</strong>：数量多、摇摆逼近，贴近装甲车后持续啃咬</li>
+                <li><span class="text-danger"><strong>狂奔者（猩红色）</strong></span>：高速突袭单位，优先突破防线，建议用 20mm 机炮优先点杀</li>
+              </ul>
+            </div>
+            <div class="brief-box warning-box">
+              <h3>⚠ 交战守则（友军误伤）</h3>
+              <p>
+                地面中央 3 辆装甲车自带微弱自卫火力并正在抢修。
+                <strong>105mm 重炮会对中央车队造成严重友军误伤</strong>，请避开红色误伤警戒区炮击！
+              </p>
+            </div>
+          </div>
+
+          <div class="modal-actions">
+            <button id="btn-start" class="primary-btn" type="button">启动出击</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- 结算界面 -->
+      <div id="result-overlay" class="overlay hidden">
+        <div class="modal-card result-card">
+          <div id="result-badge" class="nvg-badge">MISSION REPORT</div>
+          <h1 id="result-title">任务完成</h1>
+          <p id="result-desc" class="subtitle">地面车队已完成抢修并成功突围！</p>
+
+          <div class="stats-grid">
+            <div class="stat-item">
+              <span class="stat-label">抢修进度</span>
+              <span id="res-repair" class="stat-value">100%</span>
+            </div>
+            <div class="stat-item">
+              <span class="stat-label">车队剩余耐久</span>
+              <span id="res-hp" class="stat-value">1000</span>
+            </div>
+            <div class="stat-item">
+              <span class="stat-label">总击杀数</span>
+              <span id="res-kills" class="stat-value">0</span>
+            </div>
+            <div class="stat-item">
+              <span class="stat-label">击杀狂奔者</span>
+              <span id="res-sprinters" class="stat-value">0</span>
+            </div>
+            <div class="stat-item">
+              <span class="stat-label">坚持时间</span>
+              <span id="res-time" class="stat-value">0.0s</span>
+            </div>
+            <div class="stat-item">
+              <span class="stat-label">重炮误伤次数</span>
+              <span id="res-ff" class="stat-value">0</span>
+            </div>
+          </div>
+
+          <div class="modal-actions">
+            <button id="btn-restart" class="primary-btn" type="button">一键重开</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+  </body>
+</html>
